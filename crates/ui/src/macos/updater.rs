@@ -1,7 +1,7 @@
-//! macOS update checks against the fork's GitHub releases (`ExorTek/frame-rust-for-mac`).
+//! macOS update checks against the fork's GitHub releases (`lDOCI/frame-rust-for-mac`).
 //!
 //! Releases are tagged `v<x.y.z>[-suffix]` (ADR 0010) and carry
-//! `frame-rust-<tag>-macos-arm64.dmg` plus `SHA256SUMS-macos.txt`. An update is downloaded into
+//! `frame-rust-<tag>-macos-<arch>.dmg` plus `SHA256SUMS-macos.txt`. An update is downloaded into
 //! `~/Downloads`, checked against the checksum file and opened in Finder, then the app quits so the
 //! user can drag the new app into Applications. Nothing is replaced silently.
 
@@ -18,9 +18,13 @@ use super::{
 };
 
 /// The fork that publishes macOS releases.
-const REPO: &str = "ExorTek/frame-rust-for-mac";
+const REPO: &str = "lDOCI/frame-rust-for-mac";
 /// The only prefix accepted for downloads.
-const DOWNLOAD_PREFIX: &str = "https://github.com/ExorTek/frame-rust-for-mac/releases/download/";
+const DOWNLOAD_PREFIX: &str = "https://github.com/lDOCI/frame-rust-for-mac/releases/download/";
+#[cfg(target_arch = "aarch64")]
+const DMG_SUFFIX: &str = "-macos-arm64.dmg";
+#[cfg(target_arch = "x86_64")]
+const DMG_SUFFIX: &str = "-macos-x86_64.dmg";
 const SUMS_NAME: &str = "SHA256SUMS-macos.txt";
 /// The release tag this build was packaged from (`scripts/package-macos.sh`).
 const BUILD_TAG: Option<&str> = option_env!("FRAME_MAC_TAG");
@@ -150,7 +154,7 @@ fn natural_cmp(a: &str, b: &str) -> Ordering {
 
 /// The DMG asset name of a release tag.
 fn dmg_name(tag: &ReleaseTag) -> String {
-    format!("frame-rust-{tag}-macos-arm64.dmg")
+    format!("frame-rust-{tag}{DMG_SUFFIX}")
 }
 
 /// Accepts only release downloads of the fork over HTTPS.
@@ -400,7 +404,7 @@ fn download_dmg(
     }
     let name = dmg_name
         .filter(|n| Path::new(n).file_name().and_then(|f| f.to_str()) == Some(*n))
-        .filter(|n| n.starts_with("frame-rust-v") && n.ends_with("-macos-arm64.dmg"))
+        .filter(|n| n.starts_with("frame-rust-v") && n.ends_with(DMG_SUFFIX))
         .filter(|n| dmg_url.ends_with(&format!("/{n}")))
         .ok_or_else(|| "the update has no macOS disk image".to_string())?;
     let sums_url = sums_url
@@ -524,33 +528,33 @@ mod tests {
 
     #[test]
     fn only_fork_release_downloads_are_trusted() {
-        let ok = "https://github.com/ExorTek/frame-rust-for-mac/releases/download/v3.2.0/frame-rust-v3.2.0-macos-arm64.dmg";
-        assert!(is_trusted_download_url(ok));
+        let ok = format!("{DOWNLOAD_PREFIX}v3.2.0/frame-rust-v3.2.0{DMG_SUFFIX}");
+        assert!(is_trusted_download_url(&ok));
         for bad in [
-            "http://github.com/ExorTek/frame-rust-for-mac/releases/download/v1/a.dmg",
+            "http://github.com/lDOCI/frame-rust-for-mac/releases/download/v1/a.dmg",
             "https://github.com/aliumutidiz/frame-rust/releases/download/v1/a.dmg",
-            "https://github.com/ExorTek/frame-rust-for-mac-evil/releases/download/v1/a.dmg",
-            "https://github.com/ExorTek/frame-rust-for-mac/releases/download/v1/../x/a.dmg",
-            "https://github.com/ExorTek/frame-rust-for-mac/releases/download/v1/a.dmg?x=1",
-            "https://github.com/ExorTek/frame-rust-for-mac/releases/download/v1/a b.dmg",
-            "https://github.com/ExorTek/frame-rust-for-mac/releases/download/v1/",
-            "https://github.com.evil.io/ExorTek/frame-rust-for-mac/releases/download/v1/a.dmg",
-            "https://evil.io/https://github.com/ExorTek/frame-rust-for-mac/releases/download/v1/a.dmg",
+            "https://github.com/lDOCI/frame-rust-for-mac-evil/releases/download/v1/a.dmg",
+            "https://github.com/lDOCI/frame-rust-for-mac/releases/download/v1/../x/a.dmg",
+            "https://github.com/lDOCI/frame-rust-for-mac/releases/download/v1/a.dmg?x=1",
+            "https://github.com/lDOCI/frame-rust-for-mac/releases/download/v1/a b.dmg",
+            "https://github.com/lDOCI/frame-rust-for-mac/releases/download/v1/",
+            "https://github.com.evil.io/lDOCI/frame-rust-for-mac/releases/download/v1/a.dmg",
+            "https://evil.io/https://github.com/lDOCI/frame-rust-for-mac/releases/download/v1/a.dmg",
         ] {
             assert!(!is_trusted_download_url(bad), "{bad} should be refused");
         }
     }
 
-    const DL: &str = "https://github.com/ExorTek/frame-rust-for-mac/releases/download";
+    const DL: &str = "https://github.com/lDOCI/frame-rust-for-mac/releases/download";
 
     fn release(tag: &str, prerelease: bool, draft: bool) -> String {
         format!(
             r#"{{"tag_name": "{tag}", "prerelease": {prerelease}, "draft": {draft},
-                "html_url": "https://github.com/ExorTek/frame-rust-for-mac/releases/tag/{tag}",
+                "html_url": "https://github.com/lDOCI/frame-rust-for-mac/releases/tag/{tag}",
                 "body": "notes",
                 "assets": [
-                    {{"name": "frame-rust-{tag}-macos-arm64.dmg",
-                      "browser_download_url": "{DL}/{tag}/frame-rust-{tag}-macos-arm64.dmg",
+                    {{"name": "frame-rust-{tag}{DMG_SUFFIX}",
+                      "browser_download_url": "{DL}/{tag}/frame-rust-{tag}{DMG_SUFFIX}",
                       "size": 1000, "digest": "sha256:{hash}"}},
                     {{"name": "SHA256SUMS-macos.txt",
                       "browser_download_url": "{DL}/{tag}/SHA256SUMS-macos.txt"}}
@@ -567,10 +571,8 @@ mod tests {
         assert!(res.update_available);
         assert_eq!(res.current_version, "3.2.0-dev");
         assert_eq!(res.latest_version.as_deref(), Some("v3.2.0"));
-        assert_eq!(
-            res.msi_name.as_deref(),
-            Some("frame-rust-v3.2.0-macos-arm64.dmg")
-        );
+        let expected_dmg = format!("frame-rust-v3.2.0{DMG_SUFFIX}");
+        assert_eq!(res.msi_name.as_deref(), Some(expected_dmg.as_str()));
         assert_eq!(res.msi_sha256.as_deref(), Some("ab".repeat(32).as_str()));
         assert!(
             res.sha256sums_url
@@ -601,7 +603,7 @@ mod tests {
     #[test]
     fn assets_outside_the_fork_are_ignored() {
         let json = release("v3.2.0", false, false).replace(
-            "ExorTek/frame-rust-for-mac/releases/download",
+            "lDOCI/frame-rust-for-mac/releases/download",
             "evil/x/releases/download",
         );
         let res = pick_release(&json, false, &tag("v3.2.0-dev"));
@@ -631,16 +633,17 @@ mod tests {
     #[test]
     fn checksums_are_required_and_must_agree() {
         let hash = "cd".repeat(32);
-        let name = "frame-rust-v3.2.0-macos-arm64.dmg";
+        let name = format!("frame-rust-v3.2.0{DMG_SUFFIX}");
         let sums = format!("{hash}  {name}\n");
-        assert_eq!(expected_sha256(&sums, name, None).unwrap(), hash);
+        assert_eq!(expected_sha256(&sums, &name, None).unwrap(), hash);
         assert_eq!(
-            expected_sha256(&sums, name, Some(&hash.to_uppercase())).unwrap(),
+            expected_sha256(&sums, &name, Some(&hash.to_uppercase())).unwrap(),
             hash
         );
-        assert!(expected_sha256(&sums, name, Some(&"ef".repeat(32))).is_err());
-        assert!(expected_sha256(&sums, "frame-rust-v9-macos-arm64.dmg", None).is_err());
-        assert!(expected_sha256("", name, Some(&hash)).is_err());
+        assert!(expected_sha256(&sums, &name, Some(&"ef".repeat(32))).is_err());
+        let other = format!("frame-rust-v9{DMG_SUFFIX}");
+        assert!(expected_sha256(&sums, &other, None).is_err());
+        assert!(expected_sha256("", &name, Some(&hash)).is_err());
     }
 
     #[test]

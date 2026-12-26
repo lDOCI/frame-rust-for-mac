@@ -5,17 +5,17 @@
 <h1 align="center">Frame Rust for macOS</h1>
 
 <p align="center">
-  Open-source live wallpapers for macOS on Apple Silicon, in Rust: Wallpaper Engine scenes, Live2D, video, web and music wallpapers behind your desktop icons.
+  Open-source live wallpapers for macOS (Intel &amp; Apple Silicon), in Rust: Wallpaper Engine scenes, Live2D, video, web and music wallpapers behind your desktop icons.
 </p>
 
 <p align="center">
-  <a href="https://github.com/ExorTek/frame-rust-for-mac/releases"><img src="https://img.shields.io/badge/Download%20for%20macOS-2ea043?style=for-the-badge" alt="Download for macOS" /></a>
+  <a href="https://github.com/lDOCI/frame-rust-for-mac/releases"><img src="https://img.shields.io/badge/Download%20for%20macOS-2ea043?style=for-the-badge" alt="Download for macOS" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ExorTek/frame-rust-for-mac/releases"><img src="https://img.shields.io/github/v/release/ExorTek/frame-rust-for-mac?include_prereleases&color=2ea043&label=release" alt="Latest release" /></a>
+  <a href="https://github.com/lDOCI/frame-rust-for-mac/releases"><img src="https://img.shields.io/github/v/release/lDOCI/frame-rust-for-mac?include_prereleases&color=2ea043&label=release" alt="Latest release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue.svg" alt="License: GPL-3.0-only" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%2014.2%2B%20(Apple%20Silicon)-black.svg" alt="Platform: macOS 14.2+ on Apple Silicon" />
+  <img src="https://img.shields.io/badge/platform-macOS%2014.2%2B%20(Intel%20%26%20Apple%20Silicon)-black.svg" alt="Platform: macOS 14.2+ on Intel & Apple Silicon" />
   <img src="https://img.shields.io/badge/rust-edition%202024-orange.svg" alt="Rust edition 2024" />
 </p>
 
@@ -101,18 +101,18 @@ The Music wallpaper follows Music, Spotify and YouTube Music in your browser, wi
 
 ## Requirements
 
-- macOS 14.2 or later on Apple Silicon (M1 or newer). Intel Macs are not supported.
+- macOS 14.2 or later on Intel (`x86_64`) or Apple Silicon (`arm64`).
 - Steam Workshop scenes need a Steam account that owns Wallpaper Engine. Everything else works without Steam.
 
 ## Install
 
-1. Download `frame-rust-<version>-macos-arm64.dmg` from [Releases](https://github.com/ExorTek/frame-rust-for-mac/releases), open it and drag **Frame Rust** into **Applications**.
+1. Download `frame-rust-<version>-macos-x86_64.dmg` (Intel) or `frame-rust-<version>-macos-arm64.dmg` (Apple Silicon) from [Releases](https://github.com/lDOCI/frame-rust-for-mac/releases), open it and drag **Frame Rust** into **Applications**.
 2. Open Frame Rust. The app is not notarized by Apple, so macOS shows **"Frame Rust.app" Not Opened**. Click **Done** (not Move to Trash).
 3. Open **System Settings > Privacy & Security**, scroll down to the Frame Rust message, click **Open Anyway** and confirm with your password or Touch ID. Click **Open Anyway** once more in the next dialog.
 
    Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/Frame Rust.app"`
 
-This is needed once per new version. Optional check: `shasum -a 256 -c SHA256SUMS-macos.txt` and `gh attestation verify frame-rust-<version>-macos-arm64.dmg --repo ExorTek/frame-rust-for-mac`.
+This is needed once per new version. Optional check: `shasum -a 256 -c SHA256SUMS-macos.txt` and `gh attestation verify frame-rust-<version>-macos-<arch>.dmg --repo lDOCI/frame-rust-for-mac`.
 
 ## Updating
 
@@ -152,11 +152,11 @@ Frame Rust uses [DepotDownloader](https://github.com/SteamRE/DepotDownloader) (G
 
 ## Building from source
 
-Needs Xcode, Rust stable (edition 2024), and `meson`, `ninja` and `pkgconf` (for example `brew install meson ninja pkgconf`).
+Needs Xcode, Rust stable (edition 2024), and `meson`, `ninja` and `pkgconf` (plus `nasm` on Intel, for example `brew install meson ninja pkgconf nasm`).
 
 ```sh
 scripts/build-libmpv-macos.sh       # LGPL libmpv from pinned sources -> third_party/mpv/macos/
-scripts/package-macos.sh            # "dist/Frame Rust.app" and dist/frame-rust-<tag>-macos-arm64.dmg
+scripts/package-macos.sh            # "dist/Frame Rust.app" and dist/frame-rust-<tag>-macos-<arch>.dmg
 cargo xtask ci                      # fmt, clippy -D warnings, tests
 ```
 

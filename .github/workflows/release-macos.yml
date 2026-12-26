@@ -6,6 +6,27 @@ on:
       # Fork releases: v<x.y.z>, or v<x.y.z>-<suffix> for a prerelease (ADR 0010).
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag matching Cargo.toml workspace version (e.g. v3.4.0 or v3.4.0-intel.1)"
+        required: true
+        default: "v3.4.0"
+        type: string
+      architectures:
+        description: "Target macOS architectures to build"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - x86_64
+          - arm64
+      publish_release:
+        description: "Create/update a GitHub Release with the built DMGs"
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -16,9 +37,64 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build-macos-release:
-    name: Build macOS DMG (Apple Silicon)
-    runs-on: macos-latest
+  prepare:
+    name: Prepare release matrix
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      publish: ${{ steps.meta.outputs.publish }}
+      matrix: ${{ steps.meta.outputs.matrix }}
+    steps:
+      - name: Resolve tag and build targets
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_ARCH: ${{ inputs.architectures }}
+          INPUT_PUBLISH: ${{ inputs.publish_release }}
+        run: |
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            tag="$REF_NAME"
+            arch_sel="both"
+            publish="true"
+          else
+            tag="$INPUT_TAG"
+            arch_sel="$INPUT_ARCH"
+            publish="$INPUT_PUBLISH"
+          fi
+          if [[ "$tag" == *-* ]]; then
+            prerelease="true"
+          else
+            prerelease="false"
+          fi
+          case "$arch_sel" in
+            x86_64)
+              matrix='[{"arch":"x86_64","runner":"macos-15-intel","label":"Intel x86_64"}]'
+              ;;
+            arm64)
+              matrix='[{"arch":"arm64","runner":"macos-latest","label":"Apple Silicon arm64"}]'
+              ;;
+            *)
+              matrix='[{"arch":"x86_64","runner":"macos-15-intel","label":"Intel x86_64"},{"arch":"arm64","runner":"macos-latest","label":"Apple Silicon arm64"}]'
+              ;;
+          esac
+          {
+            echo "tag=$tag"
+            echo "prerelease=$prerelease"
+            echo "publish=$publish"
+            echo "matrix=$matrix"
+          } >> "$GITHUB_OUTPUT"
+
+  build-macos:
+    name: Build macOS DMG (${{ matrix.label }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -38,53 +114,90 @@ jobs:
         uses: actions/cache@v5
         with:
           path: third_party/mpv/macos
-          key: libmpv-${{ runner.os }}-${{ runner.arch }}-sdk${{ steps.sdk.outputs.version }}-${{ hashFiles('scripts/build-libmpv-macos.sh') }}
+          key: libmpv-${{ runner.os }}-${{ matrix.arch }}-sdk${{ steps.sdk.outputs.version }}-${{ hashFiles('scripts/build-libmpv-macos.sh') }}
 
       - name: Build the LGPL libmpv
         if: steps.libmpv-cache.outputs.cache-hit != 'true'
         run: |
-          brew install meson ninja pkgconf
+          if [[ "${{ matrix.arch }}" == "x86_64" ]]; then
+            brew install meson ninja pkgconf nasm
+          else
+            brew install meson ninja pkgconf
+          fi
           scripts/build-libmpv-macos.sh
 
       - name: Build the app bundle and DMG
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: scripts/package-macos.sh "$TAG"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: |
+            dist/frame-rust-*-macos-${{ matrix.arch }}.dmg
+            dist/SHA256SUMS-macos-${{ matrix.arch }}.txt
+          if-no-files-found: error
+
+  publish-macos-release:
+    name: Publish macOS Release
+    needs: [prepare, build-macos]
+    if: ${{ needs.prepare.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Combine SHA256SUMS
+        run: |
+          cat dist/SHA256SUMS-macos-*.txt | sort > dist/SHA256SUMS-macos.txt
+          cat dist/SHA256SUMS-macos.txt
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v3
         with:
-          subject-path: dist/frame-rust-*-macos-arm64.dmg
+          subject-path: dist/frame-rust-*-macos-*.dmg
 
       # The install steps go above the generated notes. The tag comes in through env and is
       # substituted with a parameter expansion, so it is never parsed as an expression or shell code.
       - name: Write the install section of the release notes
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REPO: ${{ github.repository }}
           NOTES: ${{ runner.temp }}/release-notes.md
         run: |
           template="$(cat <<'EOF'
-          ## Install (macOS 14.2+, Apple Silicon)
+          ## Install (macOS 14.2+, Intel & Apple Silicon)
 
-          1. Download `frame-rust-@TAG@-macos-arm64.dmg`, open it and drag **Frame Rust** into **Applications**.
+          1. Download the DMG for your Mac:
+             - **Intel (`x86_64`):** `frame-rust-@TAG@-macos-x86_64.dmg`
+             - **Apple Silicon (`arm64`):** `frame-rust-@TAG@-macos-arm64.dmg`
+             Open it and drag **Frame Rust** into **Applications**.
           2. Open Frame Rust. The app is not notarized by Apple, so macOS shows **"Frame Rust.app" Not Opened**. Click **Done** (not Move to Trash).
           3. Open **System Settings > Privacy & Security**, scroll down to the Frame Rust message, click **Open Anyway** and confirm with your password or Touch ID. Click **Open Anyway** once more in the next dialog.
 
              Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/Frame Rust.app"`
 
-          This is needed once per new version. Optional check: `shasum -a 256 -c SHA256SUMS-macos.txt` and `gh attestation verify frame-rust-@TAG@-macos-arm64.dmg --repo ExorTek/frame-rust-for-mac`.
+          This is needed once per new version. Optional check: `shasum -a 256 -c SHA256SUMS-macos.txt` and `gh attestation verify frame-rust-@TAG@-macos-<arch>.dmg --repo @REPO@`.
           EOF
           )"
-          printf '%s\n' "${template//@TAG@/$TAG}" >"$NOTES"
+          rendered="${template//@TAG@/$TAG}"
+          rendered="${rendered//@REPO@/$REPO}"
+          printf '%s\n' "$rendered" >"$NOTES"
 
       - name: Upload release assets to GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          name: frame-rust ${{ github.ref_name }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: frame-rust ${{ needs.prepare.outputs.tag }}
           body_path: ${{ runner.temp }}/release-notes.md
           files: |
-            dist/frame-rust-*-macos-arm64.dmg
+            dist/frame-rust-*-macos-*.dmg
             dist/SHA256SUMS-macos.txt
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           fail_on_unmatched_files: true
           generate_release_notes: true

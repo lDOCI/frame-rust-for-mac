@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Packages frame-rust for macOS (Apple Silicon): an ad-hoc signed "Frame Rust.app" inside a DMG.
+# Packages frame-rust for macOS (arm64 or x86_64): an ad-hoc signed "Frame Rust.app" inside a DMG.
 #
 # Usage: scripts/package-macos.sh [tag]
 #   tag: v<version>[-suffix], e.g. v3.2.0 or v3.2.0-rc1 (ADR 0010). A suffix marks a prerelease.
@@ -8,7 +8,7 @@
 # Needs third_party/mpv/macos/{libmpv.2.dylib,licenses/} from scripts/build-libmpv-macos.sh.
 # Uses only tools that ship with macOS and Xcode (sips, iconutil, plutil, codesign, hdiutil).
 #
-# Output: "dist/Frame Rust.app", dist/frame-rust-<tag>-macos-arm64.dmg, dist/SHA256SUMS-macos.txt
+# Output: "dist/Frame Rust.app", dist/frame-rust-<tag>-macos-<arch>.dmg, dist/SHA256SUMS-macos.txt
 set -euo pipefail
 
 die() {
@@ -16,8 +16,9 @@ die() {
     exit 1
 }
 
-[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] ||
-    die "this script packages on Apple Silicon macOS only"
+arch="$(uname -m)"
+[[ "$(uname -s)" == Darwin && ( "$arch" == arm64 || "$arch" == x86_64 ) ]] ||
+    die "this script packages on macOS (arm64 or x86_64) only"
 for tool in cargo sips iconutil plutil codesign hdiutil lipo otool shasum; do
     command -v "$tool" >/dev/null || die "\`$tool\` not found"
 done
@@ -46,6 +47,7 @@ mpv_dir="$root/third_party/mpv/macos"
 
 echo "==> building release binaries"
 # The update check compares releases with the tag this build was packaged from.
+export MACOSX_DEPLOYMENT_TARGET=14.0
 FRAME_MAC_TAG="$tag" cargo build --release --locked -p frame-ui -p frame-tools
 
 dist="$root/dist"
@@ -90,7 +92,7 @@ plutil -lint "$plist" >/dev/null
 echo "==> checking binaries"
 for binary in "$contents/MacOS/frame-rust" "$contents/MacOS/frame-tools" "$contents/Frameworks/libmpv.2.dylib"; do
     archs="$(lipo -archs "$binary")"
-    [[ "$archs" == arm64 ]] || die "$binary has architectures \`$archs\`, expected arm64"
+    [[ "$archs" == "$arch" ]] || die "$binary has architectures \`$archs\`, expected $arch"
 done
 for binary in "$contents/MacOS/frame-rust" "$contents/MacOS/frame-tools"; do
     # libmpv is loaded at runtime, so only system libraries may be linked.
@@ -106,7 +108,7 @@ codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 
 echo "==> creating the DMG"
-dmg="$dist/frame-rust-$tag-macos-arm64.dmg"
+dmg="$dist/frame-rust-$tag-macos-$arch.dmg"
 staging="$tmp/dmg"
 mkdir -p "$staging"
 cp -R "$app" "$staging/$app_name"
@@ -121,7 +123,8 @@ for attempt in 1 2 3; do
     sleep 5
 done
 
-(cd "$dist" && shasum -a 256 "$(basename "$dmg")" >SHA256SUMS-macos.txt)
+(cd "$dist" && shasum -a 256 "$(basename "$dmg")" >"SHA256SUMS-macos-$arch.txt")
+(cd "$dist" && cp "SHA256SUMS-macos-$arch.txt" SHA256SUMS-macos.txt)
 
 echo "==> done"
 echo "$app"

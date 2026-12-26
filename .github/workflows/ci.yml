@@ -5,14 +5,23 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   macos-check-and-test:
-    name: macOS fmt + clippy + test (Metal)
-    runs-on: macos-latest
+    name: macOS fmt + clippy + test (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Intel x86_64
+            runner: macos-15-intel
+          - label: Apple Silicon arm64
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
