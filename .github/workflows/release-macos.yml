@@ -131,7 +131,17 @@ jobs:
         if: steps.libmpv-cache.outputs.cache-hit != 'true'
         run: |
           if [[ "${{ matrix.arch }}" == "x86_64" ]]; then
-            brew install meson ninja pkgconf nasm
+            # Avoid Homebrew Tier-3 source rebuilds of python/cmake/openssl on Intel runners.
+            export HOMEBREW_NO_AUTO_UPDATE=1
+            export HOMEBREW_NO_INSTALL_UPGRADE=1
+            export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+            command -v nasm >/dev/null || brew install --ignore-dependencies nasm
+            command -v pkg-config >/dev/null || brew install --ignore-dependencies pkgconf
+            if ! command -v meson >/dev/null || ! command -v ninja >/dev/null; then
+              python3 -m venv "$RUNNER_TEMP/build-tools"
+              "$RUNNER_TEMP/build-tools/bin/pip" install -q meson ninja
+              export PATH="$PATH:$RUNNER_TEMP/build-tools/bin"
+            fi
           else
             brew install meson ninja pkgconf
           fi
