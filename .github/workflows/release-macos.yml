@@ -22,6 +22,14 @@ on:
           - both
           - x86_64
           - arm64
+      intel_runner:
+        description: "GitHub-hosted Intel macOS runner image"
+        required: true
+        default: "macos-26-intel"
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-15-intel
       publish_release:
         description: "Create/update a GitHub Release with the built DMGs"
         required: true
@@ -53,15 +61,18 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_ARCH: ${{ inputs.architectures }}
+          INPUT_INTEL_RUNNER: ${{ inputs.intel_runner }}
           INPUT_PUBLISH: ${{ inputs.publish_release }}
         run: |
           if [[ "$EVENT_NAME" == "push" ]]; then
             tag="$REF_NAME"
             arch_sel="both"
+            intel_runner="macos-26-intel"
             publish="true"
           else
             tag="$INPUT_TAG"
             arch_sel="$INPUT_ARCH"
+            intel_runner="${INPUT_INTEL_RUNNER:-macos-26-intel}"
             publish="$INPUT_PUBLISH"
           fi
           if [[ "$tag" == *-* ]]; then
@@ -71,13 +82,13 @@ jobs:
           fi
           case "$arch_sel" in
             x86_64)
-              matrix='[{"arch":"x86_64","runner":"macos-15-intel","label":"Intel x86_64"}]'
+              matrix="[{\"arch\":\"x86_64\",\"runner\":\"$intel_runner\",\"label\":\"Intel x86_64\"}]"
               ;;
             arm64)
               matrix='[{"arch":"arm64","runner":"macos-latest","label":"Apple Silicon arm64"}]'
               ;;
             *)
-              matrix='[{"arch":"x86_64","runner":"macos-15-intel","label":"Intel x86_64"},{"arch":"arm64","runner":"macos-latest","label":"Apple Silicon arm64"}]'
+              matrix="[{\"arch\":\"x86_64\",\"runner\":\"$intel_runner\",\"label\":\"Intel x86_64\"},{\"arch\":\"arm64\",\"runner\":\"macos-latest\",\"label\":\"Apple Silicon arm64\"}]"
               ;;
           esac
           {
